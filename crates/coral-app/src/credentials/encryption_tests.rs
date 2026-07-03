@@ -7,6 +7,7 @@ use tempfile::tempdir;
 use zeroize::Zeroizing;
 
 use super::CredentialsError;
+use super::config::CredentialEncryptionKeySource;
 use super::encryption::{
     CREDENTIAL_DOCUMENT_BINDING_VERSION, CredentialEncryptionKey, CredentialKeyProvider,
     ENVELOPE_DOCUMENT_ALGORITHM, EnvelopeContext, LocalFileCredentialKeyProvider,
@@ -711,7 +712,7 @@ fn assert_open_failed(error: &CredentialsError) {
 }
 
 fn local_file_key_provider(layout: &AppStateLayout) -> LocalFileCredentialKeyProvider {
-    LocalFileCredentialKeyProvider::new(layout, None)
+    LocalFileCredentialKeyProvider::with_source(layout, None, CredentialEncryptionKeySource::File)
 }
 
 fn encrypt_credential_v1_for_test(
