@@ -1083,7 +1083,7 @@ mod tests {
         SqliteObservedValuesStore,
     };
     use crate::sources::manager::SourceManager;
-    use crate::state::db::{CoralDb, DatabaseConfig, ResolvedDatabaseConfig, run_state_migrations};
+    use crate::state::db::{CoralDb, open_test_database, run_state_migrations};
     use crate::state::{AppStateLayout, ConfigStore};
     use crate::task::manager::TaskManager;
     use crate::task::store::TaskStore;
@@ -1156,18 +1156,13 @@ enabled = false
     }
 
     async fn test_db(layout: &AppStateLayout, config_store: &ConfigStore) -> Arc<CoralDb> {
-        let config = DatabaseConfig::load(layout).expect("db config");
-        let DatabaseConfig::Sqlite { path } = config else {
-            panic!("default test config should be sqlite");
-        };
-        let db = CoralDb::open(ResolvedDatabaseConfig::Sqlite { path })
+        let db = open_test_database(layout)
             .await
-            .expect("open sqlite");
-        db.migrate().await.expect("migrate sqlite");
+            .expect("open test database");
         run_state_migrations(&db, config_store, layout)
             .await
             .expect("run state migrations");
-        Arc::new(db)
+        db
     }
 
     #[tokio::test]
@@ -1770,6 +1765,7 @@ backend = "unsupported"
             config_store.clone(),
             credential_manager.clone(),
             layout.clone(),
+            Arc::clone(&db),
         );
         let feedback_manager = FeedbackManager::new(layout.clone());
         let workspace_manager = WorkspaceManager::new_for_tests(
@@ -2232,6 +2228,7 @@ tables:
             config_store.clone(),
             credential_manager.clone(),
             layout.clone(),
+            Arc::clone(&db),
         );
         let feedback_manager = FeedbackManager::new(layout.clone());
         let workspace_manager = WorkspaceManager::new_for_tests(
@@ -2367,6 +2364,7 @@ tables:
             config_store.clone(),
             credential_manager.clone(),
             layout.clone(),
+            Arc::clone(&db),
         );
         let feedback_manager = FeedbackManager::new(layout.clone());
         let workspace_manager = WorkspaceManager::new_for_tests(
@@ -2499,6 +2497,7 @@ tables:
             config_store.clone(),
             credential_manager.clone(),
             layout.clone(),
+            Arc::clone(&db),
         );
         let feedback_manager = FeedbackManager::new(layout.clone());
         let workspace_manager = WorkspaceManager::new_for_tests(
