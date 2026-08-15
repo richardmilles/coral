@@ -192,8 +192,23 @@ mod tests {
         let config_store = ConfigStore::new(layout.clone());
         run_state_migrations(&db, &config_store, &layout)
             .await
-            .expect("import default workspace");
+            .expect("run state migrations");
+        let mut tx = db.begin().await.expect("begin workspace creation");
+        tx.workspaces()
+            .create(test_workspace().as_str(), 1)
+            .await
+            .expect("create workspace");
+        tx.commit().await.expect("commit workspace creation");
         (dir, db)
+    }
+
+    /// The workspace these fixtures run in.
+    ///
+    /// An install provisions none, so [`task_database`] creates it explicitly.
+    /// The name is ordinary on purpose: a fixture that leaned on a well-known
+    /// one would prove the workspace was resolved by name rather than created.
+    fn test_workspace() -> WorkspaceName {
+        WorkspaceName::parse("work").expect("workspace name")
     }
 
     fn workspace(name: &str) -> Workspace {
@@ -220,7 +235,7 @@ mod tests {
 
         let response = service
             .start_task(request(StartTaskRequest {
-                workspace: Some(workspace("default")),
+                workspace: Some(workspace(test_workspace().as_str())),
                 intent: "Find renewal risk".to_string(),
             }))
             .await
@@ -247,7 +262,7 @@ mod tests {
         let task = service
             .start_task(request_for_principal(
                 StartTaskRequest {
-                    workspace: Some(workspace("default")),
+                    workspace: Some(workspace(test_workspace().as_str())),
                     intent: "Find renewal risk".to_string(),
                 },
                 principal.clone(),
@@ -260,7 +275,7 @@ mod tests {
         let response = service
             .end_task(request_for_principal(
                 EndTaskRequest {
-                    workspace: Some(workspace("default")),
+                    workspace: Some(workspace(test_workspace().as_str())),
                     task_id: task.task_id.clone(),
                     task_status: TaskStatus::Success as i32,
                 },
@@ -277,7 +292,7 @@ mod tests {
         let status = service
             .end_task(request_for_principal(
                 EndTaskRequest {
-                    workspace: Some(workspace("default")),
+                    workspace: Some(workspace(test_workspace().as_str())),
                     task_id: task.task_id,
                     task_status: TaskStatus::Failure as i32,
                 },
@@ -309,7 +324,7 @@ mod tests {
 
         let status = service
             .start_task(request(StartTaskRequest {
-                workspace: Some(workspace("default")),
+                workspace: Some(workspace(test_workspace().as_str())),
                 intent: " ".to_string(),
             }))
             .await
@@ -324,7 +339,7 @@ mod tests {
 
         let status = service
             .end_task(request(EndTaskRequest {
-                workspace: Some(workspace("default")),
+                workspace: Some(workspace(test_workspace().as_str())),
                 task_id: UNKNOWN_TASK_ID.to_string(),
                 task_status: TaskStatus::Success as i32,
             }))
@@ -340,7 +355,7 @@ mod tests {
 
         let status = service
             .end_task(request(EndTaskRequest {
-                workspace: Some(workspace("default")),
+                workspace: Some(workspace(test_workspace().as_str())),
                 task_id: "not-a-uuid".to_string(),
                 task_status: TaskStatus::Success as i32,
             }))
@@ -367,7 +382,7 @@ mod tests {
         let active = service
             .start_task(request_for_principal(
                 StartTaskRequest {
-                    workspace: Some(workspace("default")),
+                    workspace: Some(workspace(test_workspace().as_str())),
                     intent: "Find renewal risk".to_string(),
                 },
                 member.clone(),
@@ -379,11 +394,14 @@ mod tests {
             .expect("task");
         let task_id = crate::task::id::TaskId::parse(&active.task_id).expect("task id");
 
-        for (name, blank_intent) in [("default", " "), ("absent", " ")] {
+        for (target, blank_intent) in [
+            (workspace(test_workspace().as_str()), " "),
+            (workspace("absent"), " "),
+        ] {
             let status = service
                 .start_task(request_for_principal(
                     StartTaskRequest {
-                        workspace: Some(workspace(name)),
+                        workspace: Some(target),
                         intent: blank_intent.to_string(),
                     },
                     outsider.clone(),
@@ -396,7 +414,7 @@ mod tests {
             let status = service
                 .end_task(request_for_principal(
                     EndTaskRequest {
-                        workspace: Some(workspace("default")),
+                        workspace: Some(workspace(test_workspace().as_str())),
                         task_id: task.to_string(),
                         task_status: TaskStatus::Success as i32,
                     },
@@ -409,7 +427,7 @@ mod tests {
 
         assert_eq!(
             tasks
-                .validate_attribution(&WorkspaceName::default(), Some(task_id))
+                .validate_attribution(&test_workspace(), Some(task_id))
                 .await
                 .expect("the task is untouched"),
             Some(task_id),
@@ -418,7 +436,7 @@ mod tests {
     }
 
     /// Provisions one directory user through the production login seam and
-    /// grants it `role` on the default workspace, so the principal the
+    /// grants it `role` on the fixture's workspace, so the principal the
     /// authorizer is handed is the one a real login carries.
     async fn seed_principal(
         db: &Arc<CoralDb>,
@@ -443,7 +461,7 @@ mod tests {
             let mut session = db.as_ref();
             session
                 .workspace_members()
-                .upsert(WorkspaceName::default().as_str(), &user.user_id, role, 2)
+                .upsert(test_workspace().as_str(), &user.user_id, role, 2)
                 .await
                 .expect("grant membership");
         }
@@ -455,7 +473,7 @@ mod tests {
         let (_dir, service) = service().await;
         let task = service
             .start_task(request(StartTaskRequest {
-                workspace: Some(workspace("default")),
+                workspace: Some(workspace(test_workspace().as_str())),
                 intent: "Find renewal risk".to_string(),
             }))
             .await
@@ -466,7 +484,7 @@ mod tests {
 
         let status = service
             .end_task(request(EndTaskRequest {
-                workspace: Some(workspace("default")),
+                workspace: Some(workspace(test_workspace().as_str())),
                 task_id: task.task_id,
                 task_status: TaskStatus::Unspecified as i32,
             }))

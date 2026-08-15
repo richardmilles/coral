@@ -595,7 +595,16 @@ mod tests {
         db: Arc<CoralDb>,
     }
 
-    /// A shared deployment over one migrated database holding the default
+    /// The workspace these fixtures run in.
+    ///
+    /// An install provisions none, so [`fixture`] creates it explicitly. The
+    /// name is ordinary on purpose: a fixture that leaned on a well-known one
+    /// would prove the workspace was resolved by name rather than created.
+    fn test_workspace() -> WorkspaceName {
+        WorkspaceName::parse("work").expect("workspace name")
+    }
+
+    /// A shared deployment over one migrated database holding one created
     /// workspace, so every caller's authority comes from a membership row.
     async fn fixture() -> Fixture {
         let temp = TempDir::new().expect("temp dir");
@@ -615,7 +624,13 @@ mod tests {
         db.migrate().await.expect("migrate sqlite");
         run_state_migrations(&db, &config_store, &layout)
             .await
-            .expect("import the default workspace");
+            .expect("run state migrations");
+        let mut tx = db.begin().await.expect("begin workspace creation");
+        tx.workspaces()
+            .create(test_workspace().as_str(), 1)
+            .await
+            .expect("create workspace");
+        tx.commit().await.expect("commit workspace creation");
         let credentials = CredentialManager::new(CredentialStore::new(layout.clone()));
         let workspaces = WorkspaceManager::new_for_tests(
             config_store.clone(),
@@ -653,7 +668,7 @@ mod tests {
     }
 
     /// Provisions one directory user through the production login seam and
-    /// grants it `role` on the default workspace, so the principal the
+    /// grants it `role` on the fixture's workspace, so the principal the
     /// authorizer is handed is the one a real login carries.
     async fn seed_principal(
         db: &Arc<CoralDb>,
@@ -678,7 +693,7 @@ mod tests {
             let mut session = db.as_ref();
             session
                 .workspace_members()
-                .upsert(WorkspaceName::default().as_str(), &user.user_id, role, 2)
+                .upsert(test_workspace().as_str(), &user.user_id, role, 2)
                 .await
                 .expect("grant membership");
         }
@@ -693,15 +708,15 @@ mod tests {
         request
     }
 
-    fn default_workspace() -> coral_api::v1::Workspace {
-        crate::transport::workspace_to_proto(&WorkspaceName::default())
+    fn workspace() -> coral_api::v1::Workspace {
+        crate::transport::workspace_to_proto(&test_workspace())
     }
 
     /// An empty query is what search preparation rejects, so it stands as the
     /// probe for whether preparation was reached at all.
     fn search_request() -> ProtoSearchRequest {
         ProtoSearchRequest {
-            workspace: Some(default_workspace()),
+            workspace: Some(workspace()),
             query: String::new(),
             limit: 0,
         }
@@ -709,7 +724,7 @@ mod tests {
 
     fn rebuild_request() -> ProtoRebuildSearchIndexRequest {
         ProtoRebuildSearchIndexRequest {
-            workspace: Some(default_workspace()),
+            workspace: Some(workspace()),
             provider: UNDECODABLE_PROVIDER,
             force: true,
         }
@@ -717,7 +732,7 @@ mod tests {
 
     fn clear_request() -> ProtoClearSearchDataRequest {
         ProtoClearSearchDataRequest {
-            workspace: Some(default_workspace()),
+            workspace: Some(workspace()),
             scope: ProtoSearchDataScope::Unspecified as i32,
             target: None,
         }
@@ -771,7 +786,7 @@ mod tests {
                 .service
                 .drain_search_queue(request(
                     ProtoDrainSearchQueueRequest {
-                        workspace: Some(default_workspace()),
+                        workspace: Some(workspace()),
                         budget_ms: 1,
                     },
                     &member,

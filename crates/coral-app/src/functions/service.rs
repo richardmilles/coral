@@ -266,7 +266,16 @@ mod tests {
         db: Arc<CoralDb>,
     }
 
-    /// A shared deployment over one migrated database holding the default
+    /// The workspace these fixtures run in.
+    ///
+    /// An install provisions none, so [`fixture`] creates it explicitly. The
+    /// name is ordinary on purpose: a fixture that leaned on a well-known one
+    /// would prove the workspace was resolved by name rather than created.
+    fn test_workspace() -> WorkspaceName {
+        WorkspaceName::parse("work").expect("workspace name")
+    }
+
+    /// A shared deployment over one migrated database holding one created
     /// workspace, so every caller's authority comes from a membership row.
     async fn fixture() -> Fixture {
         let temp = TempDir::new().expect("temp dir");
@@ -286,7 +295,13 @@ mod tests {
         db.migrate().await.expect("migrate sqlite");
         run_state_migrations(&db, &config_store, &layout)
             .await
-            .expect("import the default workspace");
+            .expect("run state migrations");
+        let mut tx = db.begin().await.expect("begin workspace creation");
+        tx.workspaces()
+            .create(test_workspace().as_str(), 1)
+            .await
+            .expect("create workspace");
+        tx.commit().await.expect("commit workspace creation");
         let credentials = CredentialManager::new(CredentialStore::new(layout.clone()));
         let workspaces = WorkspaceManager::new_for_tests(
             config_store.clone(),
@@ -312,7 +327,7 @@ mod tests {
     }
 
     /// Provisions one directory user through the production login seam and
-    /// grants it `role` on the default workspace, so the principal the
+    /// grants it `role` on the fixture's workspace, so the principal the
     /// authorizer is handed is the one a real login carries.
     async fn seed_principal(
         db: &Arc<CoralDb>,
@@ -337,7 +352,7 @@ mod tests {
             let mut session = db.as_ref();
             session
                 .workspace_members()
-                .upsert(WorkspaceName::default().as_str(), &user.user_id, role, 2)
+                .upsert(test_workspace().as_str(), &user.user_id, role, 2)
                 .await
                 .expect("grant membership");
         }
@@ -352,13 +367,13 @@ mod tests {
         request
     }
 
-    fn default_workspace() -> coral_api::v1::Workspace {
-        crate::transport::workspace_to_proto(&WorkspaceName::default())
+    fn workspace() -> coral_api::v1::Workspace {
+        crate::transport::workspace_to_proto(&test_workspace())
     }
 
     fn add_request() -> AddFunctionRequest {
         AddFunctionRequest {
-            workspace: Some(default_workspace()),
+            workspace: Some(workspace()),
             sql: UNPARSEABLE_SQL.to_string(),
             fail_if_exists: false,
             write_surface: ProtoFunctionWriteSurface::Cli as i32,
@@ -367,14 +382,14 @@ mod tests {
 
     fn delete_request() -> DeleteFunctionRequest {
         DeleteFunctionRequest {
-            workspace: Some(default_workspace()),
+            workspace: Some(workspace()),
             name: "not a function name".to_string(),
         }
     }
 
     fn list_request() -> ListFunctionsRequest {
         ListFunctionsRequest {
-            workspace: Some(default_workspace()),
+            workspace: Some(workspace()),
         }
     }
 
@@ -448,7 +463,7 @@ mod tests {
         assert!(
             fixture
                 .config_store
-                .list_workspace_functions(&WorkspaceName::default())
+                .list_workspace_functions(&test_workspace())
                 .expect("list installed functions")
                 .is_empty(),
             "no refused caller may have installed a function"
@@ -457,7 +472,7 @@ mod tests {
 
     #[test]
     fn invalid_function_listing_keeps_inventory_identity_and_error() {
-        let workspace = WorkspaceName::parse("default").expect("workspace");
+        let workspace = test_workspace();
         let listing = FunctionListing {
             name: FunctionName::parse("review_queue").expect("function"),
             write_surface: FunctionWriteSurface::Unknown,
