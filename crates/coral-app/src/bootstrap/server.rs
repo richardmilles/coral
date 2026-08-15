@@ -828,15 +828,17 @@ fn application_routes(
     };
     let health_queries = query.clone();
     let source_service = SourceService::new(source, query.clone(), workspace.clone());
-    let workspace_service = WorkspaceService::new(workspace, workspace_authorizer);
+    let workspace_service = WorkspaceService::new(workspace, workspace_authorizer.clone());
     let user_service = UserService::new(users);
-    let catalog_service = CatalogService::new(query.clone(), task.clone());
+    let catalog_service =
+        CatalogService::new(query.clone(), task.clone(), workspace_authorizer.clone());
     let function_service = FunctionService::new(query.clone());
-    let query_service = QueryService::new(query, task.clone());
+    let query_service = QueryService::new(query, task.clone(), workspace_authorizer.clone());
     let search_service = SearchService::new(search, task.clone());
-    let feedback_service = FeedbackService::new(feedback, task.clone());
+    let feedback_service =
+        FeedbackService::new(feedback, task.clone(), workspace_authorizer.clone());
     let feature_service = FeatureService::new(feature_store, active_features);
-    let task_service = TaskService::new(task);
+    let task_service = TaskService::new(task, workspace_authorizer);
     let gui_onboarding_service = GuiOnboardingService::new(gui_onboarding);
     let mut routes = Routes::default()
         .add_service(GuiOnboardingServiceServer::new(gui_onboarding_service))
@@ -1262,6 +1264,12 @@ enabled = false
 
     fn test_user_manager(db: &Arc<CoralDb>) -> UserManager {
         UserManager::new(Arc::clone(db), WorkspaceAuthorizer::new(Arc::clone(db)))
+    }
+
+    /// The policy these fixtures run under: they serve `LocalPrincipalProvider`,
+    /// which only a single-user deployment admits.
+    fn local_authorizer(db: &Arc<CoralDb>) -> WorkspaceAuthorizer {
+        WorkspaceAuthorizer::trusting_local_principal(Arc::clone(db))
     }
 
     #[tokio::test]
@@ -2062,7 +2070,7 @@ backend = "unsupported"
                 source: source_manager,
                 workspace: workspace_manager,
                 users: test_user_manager(&db),
-                workspace_authorizer: WorkspaceAuthorizer::new(Arc::clone(&db)),
+                workspace_authorizer: local_authorizer(&db),
                 query: query_manager,
                 search: search_manager,
                 search_observations: Some(search_observations),
@@ -2537,7 +2545,7 @@ tables:
                 source: source_manager,
                 workspace: workspace_manager,
                 users: test_user_manager(&db),
-                workspace_authorizer: WorkspaceAuthorizer::new(Arc::clone(&db)),
+                workspace_authorizer: local_authorizer(&db),
                 query: query_manager,
                 search: search_manager,
                 search_observations: Some(search_observations),
@@ -2671,7 +2679,7 @@ tables:
                 source: source_manager,
                 workspace: workspace_manager,
                 users: test_user_manager(&db),
-                workspace_authorizer: WorkspaceAuthorizer::new(Arc::clone(&db)),
+                workspace_authorizer: local_authorizer(&db),
                 query: query_manager,
                 search: search_manager,
                 search_observations: Some(search_observations),
@@ -2805,7 +2813,7 @@ tables:
                 source: source_manager,
                 workspace: workspace_manager,
                 users: test_user_manager(&db),
-                workspace_authorizer: WorkspaceAuthorizer::new(Arc::clone(&db)),
+                workspace_authorizer: local_authorizer(&db),
                 query: query_manager,
                 search: search_manager,
                 search_observations: Some(search_observations),
