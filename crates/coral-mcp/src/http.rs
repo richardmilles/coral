@@ -22,11 +22,9 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
-use coral_api::v1::{
-    CatalogItemKind, ListCatalogRequest, ListWorkspacesRequest, PaginationRequest,
-};
+use coral_api::v1::ListWorkspacesRequest;
 use coral_app::{CanonicalOauthUrl, OauthUrlError};
-use coral_client::{AppClient, default_workspace, workspace as workspace_resource};
+use coral_client::{AppClient, workspace as workspace_resource};
 use futures::{Stream, StreamExt as _};
 use rmcp::model::{ClientJsonRpcMessage, ClientRequest, ServerJsonRpcMessage};
 use rmcp::transport::{
@@ -772,24 +770,23 @@ fn spawn_http_server(
 struct ReadinessProbe(Arc<dyn Fn() -> ProbeFuture + Send + Sync>);
 
 impl ReadinessProbe {
+    /// Probes the engine over the unauthenticated gRPC health service.
+    ///
+    /// A data-plane call cannot serve here. It would have to name a workspace,
+    /// and the only name available without reading state is one nothing
+    /// provisions — whose `NotFound` [`catalog_rejection_is_reachable`] reads as
+    /// reachable, so `/readyz` would answer ready for an engine that cannot
+    /// resolve any catalog at all. The health service asks about the engine
+    /// itself, server-side, against a workspace the instance actually owns.
     fn from_app(app: AppClient) -> Self {
         Self(Arc::new(move || {
-            let mut catalog = app.catalog_client();
+            let app = app.clone();
             Box::pin(async move {
-                catalog
-                    .list_catalog(GrpcRequest::new(ListCatalogRequest {
-                        workspace: Some(default_workspace()),
-                        catalog_name: String::new(),
-                        schema_name: String::new(),
-                        kind: CatalogItemKind::Unspecified as i32,
-                        pagination: Some(PaginationRequest {
-                            limit: 1,
-                            offset: 0,
-                        }),
-                    }))
-                    .await
-                    .map(|_response| ())
-                    .map_err(|status| status.code())
+                match app.check_engine_ready().await {
+                    Ok(true) => Ok(()),
+                    Ok(false) => Err(tonic::Code::Unavailable),
+                    Err(status) => Err(status.code()),
+                }
             })
         }))
     }
