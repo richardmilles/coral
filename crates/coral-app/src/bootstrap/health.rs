@@ -242,15 +242,10 @@ impl EngineReadiness {
 /// unready here would pull a whole fleet out of rotation for a condition the
 /// other surface reports as reachable.
 ///
-/// The two surfaces no longer ask the same question, and `/readyz` is currently
-/// the weaker one. This probe resolves the first workspace the instance
-/// actually has; `/readyz` still names the literal `default`, which nothing
-/// provisions any more, so it reads `NotFound` — a code this predicate's
-/// counterpart treats as reachable — and answers ready even for an engine that
-/// cannot resolve a real catalog. Repairing that is owned by the local
-/// MCP-resolution work, which requires readiness to stop probing a default
-/// workspace. Until then, do not read a green `/readyz` as agreement with this
-/// function.
+/// The two surfaces do ask the same question: `/readyz` no longer resolves a
+/// catalog of its own against a workspace it named, it asks the health service
+/// this probe answers, and classifies only the code that answer arrives with.
+/// A green `/readyz` is therefore this function's answer.
 fn readiness_from_catalog<T>(outcome: Result<T, QueryManagerError>) -> bool {
     match outcome {
         Ok(_) => true,
