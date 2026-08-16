@@ -8,7 +8,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use coral_client::default_workspace;
 use coral_client::local::ServerBuilder;
 use coral_engine::{
     CoralQuery, QueryRuntimeConfig, QuerySource, RuntimeSourceComponent, RuntimeSourcePackage,
@@ -173,9 +172,9 @@ async fn assert_postgres_db_is_migrated_and_unprovisioned(database_url: &str) {
             .expect("inspect migrated Postgres schema");
     assert!(table_exists, "workspaces table should be migrated");
 
-    let legacy_default = default_workspace().name;
+    let legacy_default = "default";
     let provisioned: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM workspaces WHERE id = $1")
-        .bind(&legacy_default)
+        .bind(legacy_default)
         .fetch_one(&pool)
         .await
         .expect("look for a provisioned workspace row");
