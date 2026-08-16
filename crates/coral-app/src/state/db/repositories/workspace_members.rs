@@ -516,7 +516,7 @@ mod tests {
             unowned: format!("workspace_unowned_{suffix}"),
             local_member: format!("workspace_local_member_{suffix}"),
             owned: format!("workspace_owned_{suffix}"),
-            human: seed_user(db, &format!("human_{suffix}")).await,
+            human: seed_user(db, &format!("human_{suffix}"), None).await,
         };
 
         let mut tx = db.begin().await.expect("begin legacy seed");
