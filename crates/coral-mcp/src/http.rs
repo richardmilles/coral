@@ -784,6 +784,14 @@ impl ReadinessProbe {
     /// reachable, so `/readyz` would answer ready for an engine that cannot
     /// resolve any catalog at all. The health service asks about the engine
     /// itself, server-side, against a workspace the instance actually owns.
+    ///
+    /// Twin of `probe_serving_health` in `coral-cli/src/serve.rs`, which supplies
+    /// this probe for the authenticated surface. The mapping — ready, not-ready
+    /// as `Unavailable`, the status code otherwise — is duplicated on purpose:
+    /// only the surface-specific reasoning around it differs, and no shared
+    /// helper reconstructs workspace access for a caller. Change one mapping and
+    /// the other needs the same change, or the two `/readyz` surfaces drift
+    /// apart.
     fn from_app(app: AppClient) -> Self {
         Self(Arc::new(move || {
             let app = app.clone();
