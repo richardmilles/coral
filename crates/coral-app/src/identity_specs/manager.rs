@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use coral_spec::{IdentityManifest, IdentitySpecType, parse_identity_manifest_yaml};
 
 use crate::bootstrap::AppError;
-use crate::credentials::encryption::CredentialKeyProvider;
+use crate::credentials::encryption::EnvelopeKeyProvider;
 use crate::encrypted_document::EncryptedEnvelopeDocument;
 use crate::identity::spec_document::{
     decrypt_identity_spec_document, encrypt_identity_spec_document,
@@ -66,7 +66,7 @@ struct IdentitySpecMutationSnapshot {
 #[derive(Clone)]
 pub(crate) struct IdentitySpecManager {
     db: Arc<CoralDb>,
-    key_provider: Arc<dyn CredentialKeyProvider>,
+    key_provider: Arc<dyn EnvelopeKeyProvider>,
     #[cfg(test)]
     mutation_barrier: Option<Arc<tokio::sync::Barrier>>,
     #[cfg(test)]
@@ -81,7 +81,7 @@ struct BeforeLifecycleWriteGate {
 }
 
 impl IdentitySpecManager {
-    pub(crate) fn new(db: Arc<CoralDb>, key_provider: Arc<dyn CredentialKeyProvider>) -> Self {
+    pub(crate) fn new(db: Arc<CoralDb>, key_provider: Arc<dyn EnvelopeKeyProvider>) -> Self {
         Self {
             db,
             key_provider,
@@ -533,7 +533,7 @@ fn decrypt_input_material(
     key: &IdentitySpecKey,
     identity_spec_id: &IdentitySpecId,
     document: Option<IdentitySpecDocumentRecord>,
-    key_provider: &dyn CredentialKeyProvider,
+    key_provider: &dyn EnvelopeKeyProvider,
 ) -> Result<BTreeMap<String, String>, AppError> {
     let Some(document) = document else {
         return Ok(BTreeMap::new());
@@ -566,7 +566,7 @@ fn decrypt_input_material(
 fn prepare_document_write(
     key: &IdentitySpecKey,
     values: &BTreeMap<String, String>,
-    key_provider: &dyn CredentialKeyProvider,
+    key_provider: &dyn EnvelopeKeyProvider,
 ) -> Result<Option<EncryptedEnvelopeDocument>, AppError> {
     if values.is_empty() {
         return Ok(None);
@@ -609,7 +609,7 @@ pub(crate) fn resolve_installed_for_use(
     spec: InstalledIdentitySpec,
     identity_spec_id: &IdentitySpecId,
     document: Option<IdentitySpecDocumentRecord>,
-    key_provider: &dyn CredentialKeyProvider,
+    key_provider: &dyn EnvelopeKeyProvider,
 ) -> Result<ResolvedIdentitySpec, AppError> {
     let material = decrypt_input_material(&spec.key, identity_spec_id, document, key_provider)?;
     let inputs = resolve_identity_spec_inputs_for_use(&spec.key, &spec.manifest, &material)?;
@@ -672,7 +672,7 @@ pub(crate) mod tests {
     };
     use crate::bootstrap::AppError;
     use crate::credentials::CredentialsError;
-    use crate::credentials::encryption::{CredentialEncryptionKey, CredentialKeyProvider};
+    use crate::credentials::encryption::{EnvelopeEncryptionKey, EnvelopeKeyProvider};
     use crate::encrypted_document::EncryptedEnvelopeDocument;
     use crate::identities::manager::IdentityManager;
     use crate::identities::manager::tests::assert_persisted_fixed_token_material;
@@ -688,14 +688,14 @@ pub(crate) mod tests {
     };
     use crate::workspaces::WorkspaceName;
 
-    struct WriteKeyProvider(CredentialEncryptionKey);
+    struct WriteKeyProvider(EnvelopeEncryptionKey);
 
-    impl CredentialKeyProvider for WriteKeyProvider {
-        fn active_key(&self) -> Result<CredentialEncryptionKey, CredentialsError> {
+    impl EnvelopeKeyProvider for WriteKeyProvider {
+        fn active_key(&self) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             Ok(self.0.clone())
         }
 
-        fn key(&self, key_id: &str) -> Result<CredentialEncryptionKey, CredentialsError> {
+        fn key(&self, key_id: &str) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             if key_id != self.0.key_id() {
                 return Err(CredentialsError::Crypto("unexpected test key".into()));
             }
@@ -704,19 +704,19 @@ pub(crate) mod tests {
     }
 
     struct ReadKeyProvider {
-        key: CredentialEncryptionKey,
+        key: EnvelopeEncryptionKey,
         key_calls: AtomicUsize,
         active_key_calls: AtomicUsize,
         runtime_thread: ThreadId,
     }
 
-    impl CredentialKeyProvider for ReadKeyProvider {
-        fn active_key(&self) -> Result<CredentialEncryptionKey, CredentialsError> {
+    impl EnvelopeKeyProvider for ReadKeyProvider {
+        fn active_key(&self) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             self.active_key_calls.fetch_add(1, Ordering::SeqCst);
             Err(CredentialsError::Crypto("active key read".into()))
         }
 
-        fn key(&self, key_id: &str) -> Result<CredentialEncryptionKey, CredentialsError> {
+        fn key(&self, key_id: &str) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             if key_id != self.key.key_id() {
                 return Err(CredentialsError::Crypto("unexpected test key".into()));
             }
@@ -730,20 +730,20 @@ pub(crate) mod tests {
 
     struct UnavailableKeyProvider;
 
-    impl CredentialKeyProvider for UnavailableKeyProvider {
-        fn active_key(&self) -> Result<CredentialEncryptionKey, CredentialsError> {
+    impl EnvelopeKeyProvider for UnavailableKeyProvider {
+        fn active_key(&self) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             Err(CredentialsError::Crypto("active key read".into()))
         }
 
-        fn key(&self, _key_id: &str) -> Result<CredentialEncryptionKey, CredentialsError> {
+        fn key(&self, _key_id: &str) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             Err(CredentialsError::Unavailable("unavailable".into()))
         }
     }
 
-    struct MutationKeyProvider(Vec<CredentialEncryptionKey>, ThreadId);
+    struct MutationKeyProvider(Vec<EnvelopeEncryptionKey>, ThreadId);
 
     impl MutationKeyProvider {
-        fn new(keys: Vec<CredentialEncryptionKey>) -> Self {
+        fn new(keys: Vec<EnvelopeEncryptionKey>) -> Self {
             Self(keys, thread::current().id())
         }
 
@@ -756,8 +756,8 @@ pub(crate) mod tests {
         }
     }
 
-    impl CredentialKeyProvider for MutationKeyProvider {
-        fn active_key(&self) -> Result<CredentialEncryptionKey, CredentialsError> {
+    impl EnvelopeKeyProvider for MutationKeyProvider {
+        fn active_key(&self) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             self.require_blocking_thread();
             self.0
                 .last()
@@ -765,7 +765,7 @@ pub(crate) mod tests {
                 .ok_or_else(|| CredentialsError::Crypto("missing mutation key".to_string()))
         }
 
-        fn key(&self, key_id: &str) -> Result<CredentialEncryptionKey, CredentialsError> {
+        fn key(&self, key_id: &str) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             self.require_blocking_thread();
             self.0
                 .iter()
@@ -777,8 +777,8 @@ pub(crate) mod tests {
 
     pub(crate) async fn assert_identity_spec_lifecycle_race_contract(db: &Arc<CoralDb>) {
         let suffix = uuid::Uuid::new_v4().simple().to_string();
-        let key_provider: Arc<dyn CredentialKeyProvider> = Arc::new(WriteKeyProvider(
-            CredentialEncryptionKey::from_static_bytes_for_test([53; 32]),
+        let key_provider: Arc<dyn EnvelopeKeyProvider> = Arc::new(WriteKeyProvider(
+            EnvelopeEncryptionKey::from_static_bytes_for_test([53; 32]),
         ));
         assert_changed_replacement_create_race(db, Arc::clone(&key_provider), &suffix).await;
         assert_guarded_delete_create_race(db, key_provider, &suffix).await;
@@ -786,7 +786,7 @@ pub(crate) mod tests {
 
     async fn assert_changed_replacement_create_race(
         db: &Arc<CoralDb>,
-        key_provider: Arc<dyn CredentialKeyProvider>,
+        key_provider: Arc<dyn EnvelopeKeyProvider>,
         suffix: &str,
     ) {
         let name = format!("replace_race_{suffix}");
@@ -855,7 +855,7 @@ pub(crate) mod tests {
 
     async fn assert_guarded_delete_create_race(
         db: &Arc<CoralDb>,
-        key_provider: Arc<dyn CredentialKeyProvider>,
+        key_provider: Arc<dyn EnvelopeKeyProvider>,
         suffix: &str,
     ) {
         let name = format!("delete_race_{suffix}");
@@ -976,7 +976,7 @@ pub(crate) mod tests {
         tx.workspaces().ensure(workspace.as_str(), 1).await.unwrap();
         tx.commit().await.unwrap();
 
-        let old_key = CredentialEncryptionKey::from_static_bytes_for_test([51; 32]);
+        let old_key = EnvelopeEncryptionKey::from_static_bytes_for_test([51; 32]);
         let old_provider = Arc::new(MutationKeyProvider::new(vec![old_key.clone()]));
         let manager = IdentitySpecManager::new(Arc::clone(db), old_provider);
         let (_, replaced) = mutate(
@@ -1005,7 +1005,7 @@ pub(crate) mod tests {
         )
         .await;
 
-        let new_key = CredentialEncryptionKey::from_static_bytes_for_test([52; 32]);
+        let new_key = EnvelopeEncryptionKey::from_static_bytes_for_test([52; 32]);
         let new_key_id = new_key.key_id().to_string();
         let rotating_provider = Arc::new(MutationKeyProvider::new(vec![old_key, new_key]));
         let manager = IdentitySpecManager::new(Arc::clone(db), rotating_provider.clone());
@@ -1912,7 +1912,7 @@ pub(crate) mod tests {
         key: &IdentitySpecKey,
         label: &str,
         values: Option<&BTreeMap<String, String>>,
-        key_provider: &dyn CredentialKeyProvider,
+        key_provider: &dyn EnvelopeKeyProvider,
     ) {
         let yaml = oauth_manifest(key.name(), label);
         seed_spec(tx, key, yaml).await;
@@ -1961,11 +1961,11 @@ pub(crate) mod tests {
         );
     }
 
-    fn test_key() -> CredentialEncryptionKey {
-        CredentialEncryptionKey::from_static_bytes_for_test([43; 32])
+    fn test_key() -> EnvelopeEncryptionKey {
+        EnvelopeEncryptionKey::from_static_bytes_for_test([43; 32])
     }
 
-    fn read_key_provider(key: CredentialEncryptionKey) -> Arc<dyn CredentialKeyProvider> {
+    fn read_key_provider(key: EnvelopeEncryptionKey) -> Arc<dyn EnvelopeKeyProvider> {
         Arc::new(ReadKeyProvider {
             key,
             key_calls: AtomicUsize::new(0),

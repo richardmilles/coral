@@ -54,26 +54,26 @@ static LOCAL_KEY_FILE_LOCK: Mutex<()> = Mutex::new(());
 pub(crate) type EncryptedCredentialDocument = EncryptedEnvelopeDocument;
 
 #[derive(Clone, PartialEq, Eq)]
-pub(crate) struct CredentialEncryptionKey {
+pub(crate) struct EnvelopeEncryptionKey {
     key_id: String,
     bytes: [u8; KEY_LEN],
 }
 
-impl fmt::Debug for CredentialEncryptionKey {
+impl fmt::Debug for EnvelopeEncryptionKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CredentialEncryptionKey")
+        f.debug_struct("EnvelopeEncryptionKey")
             .field("key_id", &self.key_id)
             .finish_non_exhaustive()
     }
 }
 
-impl Drop for CredentialEncryptionKey {
+impl Drop for EnvelopeEncryptionKey {
     fn drop(&mut self) {
         self.bytes.zeroize();
     }
 }
 
-impl CredentialEncryptionKey {
+impl EnvelopeEncryptionKey {
     pub(crate) fn from_encoded_material(raw: &str) -> Result<Self, CredentialsError> {
         let trimmed = raw.trim();
         let Some(encoded) = trimmed.strip_prefix(&format!("{KEY_FILE_VERSION}:")) else {
@@ -117,14 +117,14 @@ impl CredentialEncryptionKey {
 
 /// Resolves KEKs, and mints one when a deployment has none yet.
 ///
-/// `active_key` is a minting capability: [`LocalFileCredentialKeyProvider`] creates
+/// `active_key` is a minting capability: [`LocalFileEnvelopeKeyProvider`] creates
 /// durable key material on disk when none exists. Only sealing and rewrapping take a
-/// provider; opening takes the [`CredentialEncryptionKey`] its document names, so a
+/// provider; opening takes the [`EnvelopeEncryptionKey`] its document names, so a
 /// read path cannot create or rotate key material.
-pub(crate) trait CredentialKeyProvider: Send + Sync {
-    fn active_key(&self) -> Result<CredentialEncryptionKey, CredentialsError>;
+pub(crate) trait EnvelopeKeyProvider: Send + Sync {
+    fn active_key(&self) -> Result<EnvelopeEncryptionKey, CredentialsError>;
 
-    fn key(&self, key_id: &str) -> Result<CredentialEncryptionKey, CredentialsError>;
+    fn key(&self, key_id: &str) -> Result<EnvelopeEncryptionKey, CredentialsError>;
 }
 
 /// Versioned authenticated context that binds an encrypted envelope to its owner.
@@ -171,15 +171,15 @@ impl EnvelopeContext {
 
 /// Immutable configured encryption keys resolved during app bootstrap.
 #[derive(Debug, Clone)]
-pub(crate) struct ConfiguredCredentialKeyProvider {
+pub(crate) struct ConfiguredEnvelopeKeyProvider {
     active_key_id: Option<String>,
-    keys_by_id: BTreeMap<String, CredentialEncryptionKey>,
+    keys_by_id: BTreeMap<String, EnvelopeEncryptionKey>,
 }
 
-impl ConfiguredCredentialKeyProvider {
+impl ConfiguredEnvelopeKeyProvider {
     pub(crate) fn new(
-        active_key: CredentialEncryptionKey,
-        decryption_keys: impl IntoIterator<Item = CredentialEncryptionKey>,
+        active_key: EnvelopeEncryptionKey,
+        decryption_keys: impl IntoIterator<Item = EnvelopeEncryptionKey>,
     ) -> Result<Self, CredentialsError> {
         let active_key_id = active_key.key_id().to_string();
         let mut keys_by_id = BTreeMap::from([(active_key_id.clone(), active_key)]);
@@ -205,7 +205,7 @@ impl ConfiguredCredentialKeyProvider {
         }
     }
 
-    fn single(active_key: CredentialEncryptionKey) -> Self {
+    fn single(active_key: EnvelopeEncryptionKey) -> Self {
         let active_key_id = active_key.key_id().to_string();
         Self {
             active_key_id: Some(active_key_id.clone()),
@@ -213,20 +213,20 @@ impl ConfiguredCredentialKeyProvider {
         }
     }
 
-    fn key_if_present(&self, key_id: &str) -> Option<CredentialEncryptionKey> {
+    fn key_if_present(&self, key_id: &str) -> Option<EnvelopeEncryptionKey> {
         self.keys_by_id.get(key_id).cloned()
     }
 }
 
-impl CredentialKeyProvider for ConfiguredCredentialKeyProvider {
-    fn active_key(&self) -> Result<CredentialEncryptionKey, CredentialsError> {
+impl EnvelopeKeyProvider for ConfiguredEnvelopeKeyProvider {
+    fn active_key(&self) -> Result<EnvelopeEncryptionKey, CredentialsError> {
         self.active_key_id
             .as_deref()
             .and_then(|key_id| self.key_if_present(key_id))
             .ok_or_else(configured_key_required)
     }
 
-    fn key(&self, key_id: &str) -> Result<CredentialEncryptionKey, CredentialsError> {
+    fn key(&self, key_id: &str) -> Result<EnvelopeEncryptionKey, CredentialsError> {
         self.key_if_present(key_id).ok_or_else(|| {
             CredentialsError::Unavailable(format!(
                 "credential encryption key '{key_id}' is unavailable"
@@ -244,31 +244,31 @@ fn configured_key_required() -> CredentialsError {
 /// Resolves an explicitly supplied key or falls back to a key file scoped to
 /// this app-state config directory. Callers own config and environment resolution.
 #[derive(Debug, Clone)]
-pub(crate) struct LocalFileCredentialKeyProvider {
+pub(crate) struct LocalFileEnvelopeKeyProvider {
     path: PathBuf,
-    configured_keys: Option<ConfiguredCredentialKeyProvider>,
+    configured_keys: Option<ConfiguredEnvelopeKeyProvider>,
 }
 
-impl LocalFileCredentialKeyProvider {
+impl LocalFileEnvelopeKeyProvider {
     pub(crate) fn new(
         layout: &AppStateLayout,
-        provided_key: Option<CredentialEncryptionKey>,
+        provided_key: Option<EnvelopeEncryptionKey>,
     ) -> Self {
-        let configured_keys = provided_key.map(ConfiguredCredentialKeyProvider::single);
+        let configured_keys = provided_key.map(ConfiguredEnvelopeKeyProvider::single);
         Self::with_configured_keys(layout, configured_keys)
     }
 
     pub(crate) fn with_configured_keys(
         layout: &AppStateLayout,
-        configured_keys: Option<ConfiguredCredentialKeyProvider>,
+        configured_keys: Option<ConfiguredEnvelopeKeyProvider>,
     ) -> Self {
         Self {
-            path: layout.credential_encryption_key_file(),
+            path: layout.envelope_encryption_key_file(),
             configured_keys,
         }
     }
 
-    fn load_key(&self) -> Result<Option<CredentialEncryptionKey>, CredentialsError> {
+    fn load_key(&self) -> Result<Option<EnvelopeEncryptionKey>, CredentialsError> {
         match std::fs::symlink_metadata(&self.path) {
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -278,10 +278,10 @@ impl LocalFileCredentialKeyProvider {
             &self.path,
             KEY_FILE_MAX_BYTES,
         )?);
-        CredentialEncryptionKey::from_encoded_material(raw.as_str()).map(Some)
+        EnvelopeEncryptionKey::from_encoded_material(raw.as_str()).map(Some)
     }
 
-    fn load_or_create_key(&self) -> Result<CredentialEncryptionKey, CredentialsError> {
+    fn load_or_create_key(&self) -> Result<EnvelopeEncryptionKey, CredentialsError> {
         let _thread_guard = LOCAL_KEY_FILE_LOCK.lock().map_err(|_error| {
             CredentialsError::Crypto("credential encryption key lock is poisoned".to_string())
         })?;
@@ -304,22 +304,22 @@ impl LocalFileCredentialKeyProvider {
             path = %self.path.display(),
             "created local credential encryption key"
         );
-        Ok(CredentialEncryptionKey {
+        Ok(EnvelopeEncryptionKey {
             key_id: key_id_for_bytes(&bytes),
             bytes: *bytes,
         })
     }
 }
 
-impl CredentialKeyProvider for LocalFileCredentialKeyProvider {
-    fn active_key(&self) -> Result<CredentialEncryptionKey, CredentialsError> {
+impl EnvelopeKeyProvider for LocalFileEnvelopeKeyProvider {
+    fn active_key(&self) -> Result<EnvelopeEncryptionKey, CredentialsError> {
         if let Some(keys) = &self.configured_keys {
             return keys.active_key();
         }
         self.load_or_create_key()
     }
 
-    fn key(&self, key_id: &str) -> Result<CredentialEncryptionKey, CredentialsError> {
+    fn key(&self, key_id: &str) -> Result<EnvelopeEncryptionKey, CredentialsError> {
         if let Some(key) = self
             .configured_keys
             .as_ref()
@@ -354,7 +354,7 @@ pub(crate) fn encrypt_credential_values(
     workspace_name: &WorkspaceName,
     source_name: &SourceName,
     values: &BTreeMap<String, String>,
-    key_provider: &dyn CredentialKeyProvider,
+    key_provider: &dyn EnvelopeKeyProvider,
 ) -> Result<EncryptedCredentialDocument, CredentialsError> {
     let plaintext = PlaintextCredentialDocument {
         version: CREDENTIAL_DOCUMENT_VERSION,
@@ -376,7 +376,7 @@ pub(crate) fn decrypt_credential_values(
     workspace_name: &WorkspaceName,
     source_name: &SourceName,
     document: &EncryptedCredentialDocument,
-    kek: &CredentialEncryptionKey,
+    kek: &EnvelopeEncryptionKey,
 ) -> Result<BTreeMap<String, String>, CredentialsError> {
     let plaintext = decrypt_credential_document_bytes(workspace_name, source_name, document, kek)?;
     let decoded: DecryptedCredentialDocument = serde_json::from_slice(&plaintext)
@@ -394,7 +394,7 @@ pub(crate) fn rewrap_credential_document(
     workspace_name: &WorkspaceName,
     source_name: &SourceName,
     document: &EncryptedCredentialDocument,
-    key_provider: &dyn CredentialKeyProvider,
+    key_provider: &dyn EnvelopeKeyProvider,
 ) -> Result<Option<EncryptedCredentialDocument>, CredentialsError> {
     let context =
         credential_document_context(document.binding_version, workspace_name, source_name)?;
@@ -413,7 +413,7 @@ fn decrypt_credential_document_bytes(
     workspace_name: &WorkspaceName,
     source_name: &SourceName,
     document: &EncryptedCredentialDocument,
-    kek: &CredentialEncryptionKey,
+    kek: &EnvelopeEncryptionKey,
 ) -> Result<Zeroizing<Vec<u8>>, CredentialsError> {
     let context =
         credential_document_context(document.binding_version, workspace_name, source_name)?;
@@ -447,7 +447,7 @@ fn decrypt_credential_document_bytes(
 
 fn unwrap_credential_dek(
     document: &EncryptedCredentialDocument,
-    kek: &CredentialEncryptionKey,
+    kek: &EnvelopeEncryptionKey,
     context: &EnvelopeContext,
 ) -> Result<Zeroizing<[u8; KEY_LEN]>, CredentialsError> {
     match unwrap_current_dek(document, kek, context) {
@@ -471,7 +471,7 @@ fn unwrap_credential_dek(
 
 fn unwrap_current_dek(
     document: &EncryptedEnvelopeDocument,
-    kek: &CredentialEncryptionKey,
+    kek: &EnvelopeEncryptionKey,
     context: &EnvelopeContext,
 ) -> Result<Zeroizing<[u8; KEY_LEN]>, CredentialsError> {
     unwrap_dek_with_aad(document, kek, &context.dek_aad(&document.key_id))
@@ -479,7 +479,7 @@ fn unwrap_current_dek(
 
 fn unwrap_dek_with_aad(
     document: &EncryptedEnvelopeDocument,
-    kek: &CredentialEncryptionKey,
+    kek: &EnvelopeEncryptionKey,
     aad: &[u8],
 ) -> Result<Zeroizing<[u8; KEY_LEN]>, CredentialsError> {
     let mut dek = Zeroizing::new(document.wrapped_dek.clone());
@@ -508,7 +508,7 @@ fn validate_dek_plaintext(
 
 fn rewrap_dek(
     document: &EncryptedEnvelopeDocument,
-    active_kek: &CredentialEncryptionKey,
+    active_kek: &EnvelopeEncryptionKey,
     dek: &[u8; KEY_LEN],
     context: &EnvelopeContext,
 ) -> Result<EncryptedEnvelopeDocument, CredentialsError> {
@@ -562,7 +562,7 @@ fn validate_document_metadata(
 /// bare AEAD failure. Key identifiers are non-secret digests, so naming both is safe.
 fn validate_unwrapping_key(
     document: &EncryptedEnvelopeDocument,
-    kek: &CredentialEncryptionKey,
+    kek: &EnvelopeEncryptionKey,
 ) -> Result<(), CredentialsError> {
     if kek.key_id() != document.key_id {
         return Err(CredentialsError::Crypto(format!(
@@ -578,7 +578,7 @@ fn validate_unwrapping_key(
 pub(crate) fn seal_envelope_document(
     context: &EnvelopeContext,
     mut document_bytes: Zeroizing<Vec<u8>>,
-    key_provider: &dyn CredentialKeyProvider,
+    key_provider: &dyn EnvelopeKeyProvider,
 ) -> Result<EncryptedEnvelopeDocument, CredentialsError> {
     let kek = key_provider.active_key()?;
     let dek = Zeroizing::new(random_array::<KEY_LEN>()?);
@@ -609,13 +609,13 @@ pub(crate) fn seal_envelope_document(
 
 /// Open an envelope document when its persisted and expected bindings match.
 ///
-/// Takes the KEK the document names rather than a [`CredentialKeyProvider`]: opening
+/// Takes the KEK the document names rather than a [`EnvelopeKeyProvider`]: opening
 /// needs no authority to mint or rotate keys, and resolving the KEK in the caller
 /// keeps provider failures distinguishable from authentication failures.
 pub(crate) fn open_envelope_document(
     context: &EnvelopeContext,
     document: &EncryptedEnvelopeDocument,
-    kek: &CredentialEncryptionKey,
+    kek: &EnvelopeEncryptionKey,
 ) -> Result<Zeroizing<Vec<u8>>, CredentialsError> {
     validate_document_metadata(document, context)?;
     validate_unwrapping_key(document, kek)?;
@@ -635,7 +635,7 @@ pub(crate) fn open_envelope_document(
 pub(crate) fn rewrap_envelope_document(
     context: &EnvelopeContext,
     document: &EncryptedEnvelopeDocument,
-    key_provider: &dyn CredentialKeyProvider,
+    key_provider: &dyn EnvelopeKeyProvider,
 ) -> Result<Option<EncryptedEnvelopeDocument>, CredentialsError> {
     validate_document_metadata(document, context)?;
     let old_kek = key_provider.key(&document.key_id)?;
@@ -769,20 +769,20 @@ fn key_id_for_bytes(bytes: &[u8; KEY_LEN]) -> String {
 /// Deterministic key providers shared by every envelope-crypto test suite.
 #[cfg(test)]
 pub(crate) mod test_support {
-    use super::{CredentialEncryptionKey, CredentialKeyProvider, CredentialsError};
+    use super::{CredentialsError, EnvelopeEncryptionKey, EnvelopeKeyProvider};
 
     /// Serves one fixed key and refuses every other key identifier.
     #[derive(Clone)]
     pub(crate) struct StaticKeyProvider {
-        pub(crate) key: CredentialEncryptionKey,
+        pub(crate) key: EnvelopeEncryptionKey,
     }
 
-    impl CredentialKeyProvider for StaticKeyProvider {
-        fn active_key(&self) -> Result<CredentialEncryptionKey, CredentialsError> {
+    impl EnvelopeKeyProvider for StaticKeyProvider {
+        fn active_key(&self) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             Ok(self.key.clone())
         }
 
-        fn key(&self, key_id: &str) -> Result<CredentialEncryptionKey, CredentialsError> {
+        fn key(&self, key_id: &str) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             if self.key.key_id() == key_id {
                 Ok(self.key.clone())
             } else {
@@ -794,16 +794,16 @@ pub(crate) mod test_support {
     /// Wraps with `active` while keeping every key in `keys` unwrappable.
     #[derive(Clone)]
     pub(crate) struct RotatingKeyProvider {
-        pub(crate) active: CredentialEncryptionKey,
-        pub(crate) keys: Vec<CredentialEncryptionKey>,
+        pub(crate) active: EnvelopeEncryptionKey,
+        pub(crate) keys: Vec<EnvelopeEncryptionKey>,
     }
 
-    impl CredentialKeyProvider for RotatingKeyProvider {
-        fn active_key(&self) -> Result<CredentialEncryptionKey, CredentialsError> {
+    impl EnvelopeKeyProvider for RotatingKeyProvider {
+        fn active_key(&self) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             Ok(self.active.clone())
         }
 
-        fn key(&self, key_id: &str) -> Result<CredentialEncryptionKey, CredentialsError> {
+        fn key(&self, key_id: &str) -> Result<EnvelopeEncryptionKey, CredentialsError> {
             self.keys
                 .iter()
                 .find(|key| key.key_id() == key_id)
@@ -819,17 +819,17 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{
-        ConfiguredCredentialKeyProvider, CredentialEncryptionKey, CredentialKeyProvider,
-        KEY_FILE_VERSION, KEY_LEN, LocalFileCredentialKeyProvider,
+        ConfiguredEnvelopeKeyProvider, EnvelopeEncryptionKey, EnvelopeKeyProvider,
+        KEY_FILE_VERSION, KEY_LEN, LocalFileEnvelopeKeyProvider,
     };
     use crate::credentials::CredentialsError;
     use crate::state::AppStateLayout;
 
     #[test]
     fn configured_provider_selects_active_and_resolves_decryption_keys() {
-        let active = CredentialEncryptionKey::from_static_bytes_for_test([7_u8; KEY_LEN]);
-        let previous = CredentialEncryptionKey::from_static_bytes_for_test([8_u8; KEY_LEN]);
-        let provider = ConfiguredCredentialKeyProvider::new(active.clone(), [previous.clone()])
+        let active = EnvelopeEncryptionKey::from_static_bytes_for_test([7_u8; KEY_LEN]);
+        let previous = EnvelopeEncryptionKey::from_static_bytes_for_test([8_u8; KEY_LEN]);
+        let provider = ConfiguredEnvelopeKeyProvider::new(active.clone(), [previous.clone()])
             .expect("configured key ring");
 
         assert_eq!(provider.active_key().expect("active key"), active);
@@ -845,9 +845,9 @@ mod tests {
 
     #[test]
     fn configured_provider_rejects_duplicate_key_material() {
-        let active = CredentialEncryptionKey::from_static_bytes_for_test([7_u8; KEY_LEN]);
+        let active = EnvelopeEncryptionKey::from_static_bytes_for_test([7_u8; KEY_LEN]);
 
-        let error = ConfiguredCredentialKeyProvider::new(active.clone(), [active])
+        let error = ConfiguredEnvelopeKeyProvider::new(active.clone(), [active])
             .expect_err("duplicate key id");
 
         assert!(matches!(error, CredentialsError::Parse(_)));
@@ -861,29 +861,29 @@ mod tests {
             "{KEY_FILE_VERSION}:{}",
             base64::engine::general_purpose::STANDARD.encode([7_u8; KEY_LEN])
         );
-        let key = CredentialEncryptionKey::from_encoded_material(&encoded).expect("encoded key");
-        let provider = LocalFileCredentialKeyProvider::new(&layout, Some(key));
+        let key = EnvelopeEncryptionKey::from_encoded_material(&encoded).expect("encoded key");
+        let provider = LocalFileEnvelopeKeyProvider::new(&layout, Some(key));
 
         let first = provider.active_key().expect("provided key");
         let second = provider.key(first.key_id()).expect("provided key by id");
 
         assert_eq!(first, second);
-        assert!(!layout.credential_encryption_key_file().exists());
+        assert!(!layout.envelope_encryption_key_file().exists());
     }
 
     #[test]
     fn missing_key_lookup_does_not_create_a_local_key_file() {
         let temp = tempdir().expect("temp dir");
         let layout = AppStateLayout::discover(Some(temp.path().join("coral"))).expect("layout");
-        let provider = LocalFileCredentialKeyProvider::new(&layout, None);
+        let provider = LocalFileEnvelopeKeyProvider::new(&layout, None);
 
         let error = provider.key("missing-key").expect_err("missing key");
 
         assert!(error.to_string().contains("is unavailable"));
-        assert!(!layout.credential_encryption_key_file().exists());
+        assert!(!layout.envelope_encryption_key_file().exists());
         assert!(
             !layout
-                .credential_encryption_key_file()
+                .envelope_encryption_key_file()
                 .parent()
                 .unwrap()
                 .exists()
@@ -894,11 +894,11 @@ mod tests {
     fn provided_key_keeps_existing_file_key_available_for_rewrap() {
         let temp = tempdir().expect("temp dir");
         let layout = AppStateLayout::discover(Some(temp.path().join("coral"))).expect("layout");
-        let file_key = LocalFileCredentialKeyProvider::new(&layout, None)
+        let file_key = LocalFileEnvelopeKeyProvider::new(&layout, None)
             .active_key()
             .expect("file key");
-        let provided_key = CredentialEncryptionKey::from_static_bytes_for_test([9_u8; KEY_LEN]);
-        let provider = LocalFileCredentialKeyProvider::new(&layout, Some(provided_key.clone()));
+        let provided_key = EnvelopeEncryptionKey::from_static_bytes_for_test([9_u8; KEY_LEN]);
+        let provider = LocalFileEnvelopeKeyProvider::new(&layout, Some(provided_key.clone()));
 
         assert_eq!(provider.active_key().expect("provided key"), provided_key);
         assert_eq!(provider.key(file_key.key_id()).expect("file key"), file_key);

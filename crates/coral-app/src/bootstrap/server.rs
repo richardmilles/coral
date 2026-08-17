@@ -44,8 +44,8 @@ use crate::catalog::discovery::CatalogDiscovery;
 use crate::catalog::service::CatalogService;
 use crate::credentials::config::CredentialStorageConfig;
 use crate::credentials::encryption::{
-    ConfiguredCredentialKeyProvider, CredentialEncryptionKey, CredentialKeyProvider,
-    LocalFileCredentialKeyProvider,
+    ConfiguredEnvelopeKeyProvider, EnvelopeEncryptionKey, EnvelopeKeyProvider,
+    LocalFileEnvelopeKeyProvider,
 };
 use crate::credentials::{CredentialManager, CredentialStore};
 use crate::features::service::FeatureService;
@@ -533,14 +533,14 @@ fn init_server_tracing(
 
 fn configured_credential_key_provider(
     config: &CredentialStorageConfig,
-) -> Result<Option<ConfiguredCredentialKeyProvider>, AppError> {
+) -> Result<Option<ConfiguredEnvelopeKeyProvider>, AppError> {
     configured_credential_key_provider_with(config, AppEnvironment::env_var)
 }
 
 fn configured_credential_key_provider_with<F>(
     config: &CredentialStorageConfig,
     mut env_var: F,
-) -> Result<Option<ConfiguredCredentialKeyProvider>, AppError>
+) -> Result<Option<ConfiguredEnvelopeKeyProvider>, AppError>
 where
     F: FnMut(&str) -> Result<Option<String>, VarError>,
 {
@@ -565,7 +565,7 @@ where
         }
         decryption_keys.push(credential_encryption_key_from_env(env_name, &mut env_var)?);
     }
-    ConfiguredCredentialKeyProvider::new(active_key, decryption_keys)
+    ConfiguredEnvelopeKeyProvider::new(active_key, decryption_keys)
         .map(Some)
         .map_err(|_error| {
             AppError::FailedPrecondition(
@@ -587,7 +587,7 @@ fn validate_key_env_name<'a>(name: &'a str, field: &str) -> Result<&'a str, AppE
 fn credential_encryption_key_from_env<F>(
     env_name: &str,
     env_var: &mut F,
-) -> Result<CredentialEncryptionKey, AppError>
+) -> Result<EnvelopeEncryptionKey, AppError>
 where
     F: FnMut(&str) -> Result<Option<String>, VarError>,
 {
@@ -604,7 +604,7 @@ where
                 ))
             })?,
     );
-    CredentialEncryptionKey::from_encoded_material(material.as_str()).map_err(|_error| {
+    EnvelopeEncryptionKey::from_encoded_material(material.as_str()).map_err(|_error| {
         AppError::FailedPrecondition(format!(
             "credential encryption key environment variable '{env_name}' contains invalid key material"
         ))
@@ -614,16 +614,16 @@ where
 fn identity_key_provider(
     layout: &AppStateLayout,
     database_config: &ResolvedDatabaseConfig,
-    configured: Option<ConfiguredCredentialKeyProvider>,
-) -> (Arc<dyn CredentialKeyProvider>, bool) {
+    configured: Option<ConfiguredEnvelopeKeyProvider>,
+) -> (Arc<dyn EnvelopeKeyProvider>, bool) {
     let postgres_without_key =
         matches!(database_config, ResolvedDatabaseConfig::Postgres { .. }) && configured.is_none();
-    let provider: Arc<dyn CredentialKeyProvider> = match database_config {
+    let provider: Arc<dyn EnvelopeKeyProvider> = match database_config {
         ResolvedDatabaseConfig::Sqlite { .. } => Arc::new(
-            LocalFileCredentialKeyProvider::with_configured_keys(layout, configured),
+            LocalFileEnvelopeKeyProvider::with_configured_keys(layout, configured),
         ),
         ResolvedDatabaseConfig::Postgres { .. } => {
-            Arc::new(configured.unwrap_or_else(ConfiguredCredentialKeyProvider::unavailable))
+            Arc::new(configured.unwrap_or_else(ConfiguredEnvelopeKeyProvider::unavailable))
         }
     };
     (provider, postgres_without_key)
@@ -1007,7 +1007,7 @@ mod tests {
     use crate::catalog::discovery::CatalogDiscovery;
     use crate::credentials::config::CredentialStorageConfig;
     use crate::credentials::encryption::{
-        ConfiguredCredentialKeyProvider, CredentialEncryptionKey, CredentialKeyProvider,
+        ConfiguredEnvelopeKeyProvider, EnvelopeEncryptionKey, EnvelopeKeyProvider,
     };
     use crate::credentials::{CredentialManager, CredentialStore, CredentialsError};
     use crate::features::{Feature, FeatureOverrides, FeatureStore, Features};
@@ -1060,9 +1060,9 @@ mod tests {
             configured_credential_key_provider_with(&config, |name| Ok(values.get(name).cloned()))
                 .expect("valid config")
                 .expect("configured provider");
-        let active = CredentialEncryptionKey::from_encoded_material(&active_material).expect("key");
+        let active = EnvelopeEncryptionKey::from_encoded_material(&active_material).expect("key");
         let previous =
-            CredentialEncryptionKey::from_encoded_material(&previous_material).expect("key");
+            EnvelopeEncryptionKey::from_encoded_material(&previous_material).expect("key");
         assert_eq!(provider.active_key().expect("active key"), active);
         assert_eq!(
             provider.key(previous.key_id()).expect("previous key"),
@@ -1149,10 +1149,10 @@ mod tests {
         assert!(!missing_key);
         let local_key = sqlite_provider.active_key().expect("local key");
 
-        let active = CredentialEncryptionKey::from_static_bytes_for_test([9; 32]);
-        let previous = CredentialEncryptionKey::from_static_bytes_for_test([8; 32]);
+        let active = EnvelopeEncryptionKey::from_static_bytes_for_test([9; 32]);
+        let previous = EnvelopeEncryptionKey::from_static_bytes_for_test([8; 32]);
         let configured =
-            ConfiguredCredentialKeyProvider::new(active.clone(), [previous.clone()]).expect("keys");
+            ConfiguredEnvelopeKeyProvider::new(active.clone(), [previous.clone()]).expect("keys");
         let (sqlite_provider, missing_key) =
             identity_key_provider(&layout, &sqlite, Some(configured));
         assert!(!missing_key);
@@ -1185,8 +1185,8 @@ mod tests {
             Err(CredentialsError::Unavailable(_))
         ));
 
-        let active = CredentialEncryptionKey::from_static_bytes_for_test([7; 32]);
-        let configured = ConfiguredCredentialKeyProvider::new(active.clone(), []).expect("keys");
+        let active = EnvelopeEncryptionKey::from_static_bytes_for_test([7; 32]);
+        let configured = ConfiguredEnvelopeKeyProvider::new(active.clone(), []).expect("keys");
         let (provider, missing_key) = identity_key_provider(&layout, &postgres, Some(configured));
         assert!(!missing_key);
         assert_eq!(provider.active_key().expect("configured key"), active);
