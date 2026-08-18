@@ -2468,6 +2468,10 @@ tables:
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one end-to-end scenario built over the full ServerDependencies set, which grows by a line per manager the server gains"
+    )]
     async fn file_tilde_sources_resolve_from_app_owned_runtime_context() {
         if !loopback_sockets_available() {
             return;
