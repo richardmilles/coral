@@ -85,7 +85,7 @@ bind_addr = "127.0.0.1:14555"
 ```
 
 <Warning>
-  The native gRPC server does not authenticate clients. A non-loopback bind exposes Coral and its configured sources to any client that can reach the port. Protect access with a trusted network boundary or authenticating proxy.
+  Without `[auth]` configured, the native gRPC server does not authenticate clients: a non-loopback bind exposes Coral and its configured sources to any client that can reach the port. With `[auth]` configured, clients must present a bearer token — but the listener still serves cleartext h2c, so those tokens can be read off the wire. Either way, protect a non-loopback bind with a trusted network boundary and terminate TLS in front of Coral.
 </Warning>
 
 MCP Streamable HTTP is disabled by default. Enable its companion listener under
