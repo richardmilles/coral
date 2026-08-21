@@ -64,9 +64,11 @@ function TraceRow({
       {trace.userId && (
         <div className={classNames(s.cell, s.cellUser)}>
           <Avatar aria-hidden="true" name={traceUserLabel(trace.userId)} seed={trace.userId} />
-          <Typography.Body as="span" className={s.userLabel} variant="secondary">
-            {traceUserLabel(trace.userId)}
-          </Typography.Body>
+          <Tooltip content={traceUserLabel(trace.userId)} showOnlyWhenTruncated>
+            <Typography.Body as="span" className={s.userLabel} variant="secondary">
+              {traceUserLabel(trace.userId)}
+            </Typography.Body>
+          </Tooltip>
         </div>
       )}
       <div
