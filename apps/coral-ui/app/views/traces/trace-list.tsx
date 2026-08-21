@@ -63,7 +63,7 @@ function TraceRow({
       </div>
       {trace.user && (
         <div className={classNames(s.cell, s.cellUser)}>
-          <Avatar name={traceUserLabel(trace.user)} seed={trace.user.id} />
+          <Avatar aria-hidden="true" name={traceUserLabel(trace.user)} seed={trace.user.id} />
           <Typography.Body as="span" className={s.userLabel} variant="secondary">
             {traceUserLabel(trace.user)}
           </Typography.Body>
