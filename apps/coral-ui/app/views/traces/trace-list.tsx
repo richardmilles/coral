@@ -36,7 +36,8 @@ function TraceRow({
   trace: TraceSummaryData
   workspaceId: string
 }) {
-  return (
+  const userLabel = trace.userId ? traceUserLabel(trace.userId) : null
+  const row = (
     <NavLink
       className={s.fullRow}
       data-active={active || undefined}
@@ -62,11 +63,15 @@ function TraceRow({
         />
       </div>
       {trace.userId && (
-        <div className={classNames(s.cell, s.cellUser)}>
-          <Avatar aria-hidden="true" name={traceUserLabel(trace.userId)} seed={trace.userId} />
-          <Tooltip content={traceUserLabel(trace.userId)} showOnlyWhenTruncated>
+        <div
+          aria-label={`User: ${userLabel}`}
+          className={classNames(s.cell, s.cellUser)}
+          role="group"
+        >
+          <Avatar aria-hidden="true" name={userLabel ?? ''} seed={trace.userId} />
+          <Tooltip content={userLabel} showOnlyWhenTruncated>
             <Typography.Body as="span" className={s.userLabel} variant="secondary">
-              {traceUserLabel(trace.userId)}
+              {userLabel}
             </Typography.Body>
           </Tooltip>
         </div>
@@ -81,6 +86,14 @@ function TraceRow({
         <Typography.Body as="span">{formatDurationFromNanos(trace.durationNanos)}</Typography.Body>
       </div>
     </NavLink>
+  )
+
+  return userLabel ? (
+    <Tooltip content={`User: ${userLabel}`} side="left">
+      {row}
+    </Tooltip>
+  ) : (
+    row
   )
 }
 
