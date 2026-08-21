@@ -61,8 +61,8 @@ const traces = [
 ]
 
 const tracesWithUsers = [
-  { ...traces[0], user: { id: 'ludo' } },
-  { ...traces[1], user: { id: 'coral:local' } },
+  { ...traces[0], userId: 'ludo' },
+  { ...traces[1], userId: 'coral:local' },
   traces[2],
 ]
 
@@ -120,7 +120,7 @@ export const NarrowWithLongUser: Story = {
     traces: [
       {
         ...traces[0],
-        user: { id: 'user-with-an-exceptionally-long-identifier@example.com' },
+        userId: 'user-with-an-exceptionally-long-identifier@example.com',
       },
     ],
   },

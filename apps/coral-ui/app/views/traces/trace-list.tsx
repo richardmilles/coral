@@ -61,11 +61,11 @@ function TraceRow({
           language={operationCodeLanguage(trace)}
         />
       </div>
-      {trace.user && (
+      {trace.userId && (
         <div className={classNames(s.cell, s.cellUser)}>
-          <Avatar aria-hidden="true" name={traceUserLabel(trace.user)} seed={trace.user.id} />
+          <Avatar aria-hidden="true" name={traceUserLabel(trace.userId)} seed={trace.userId} />
           <Typography.Body as="span" className={s.userLabel} variant="secondary">
-            {traceUserLabel(trace.user)}
+            {traceUserLabel(trace.userId)}
           </Typography.Body>
         </div>
       )}
